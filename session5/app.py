@@ -1,34 +1,28 @@
 """
 Robotic Chef Platform - Multi-Agent AI System
-===============================================
+=============================================
 Session 5: The Challenge - Agent-to-Agent (A2A) Integration
 
 This Streamlit app integrates two AI agents:
-- Agent 1: Food Analysis Agent (analyses dishes using Recipe MCP Server)
-- Agent 2: Robotics Agent (designs robots using Robotics MCP Server)
-
-All LLM calls go through llm_client (local LLM service via requests).
+- Agent 1: Meal Planner Agent
+- Agent 2: Robotics Agent
 
 Run with:
     streamlit run app.py
 """
 
-import streamlit as st
 import asyncio
 import os
+
+import streamlit as st
 from dotenv import load_dotenv
 
 from agents import run_robotic_chef_pipeline
-import llm_client
 
 load_dotenv()
 
-# ---------------------------------------------------------------------------
-# Page configuration
-# ---------------------------------------------------------------------------
-
 st.set_page_config(
-    page_title="Robotic Chef Platform",
+    page_title="Smart Budget RobotChef",
     page_icon="🤖",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -42,39 +36,40 @@ with st.sidebar:
     st.header("How It Works")
     st.markdown(
         """
-        This platform demonstrates **Agent-to-Agent (A2A)** communication
-        between two specialised AI agents:
+        This app demonstrates **Agent-to-Agent (A2A)** communication.
 
-        **1. Food Analysis Agent**
-        - Connects to the Recipe MCP Server
-        - Analyses the dish: ingredients, techniques, equipment, safety
-        - Produces a structured task specification
+        **1. Meal Planner Agent**
+        - Uses the Recipe MCP Server
+        - Chooses a dish based on budget, servings, and nutrition
+        - Produces a structured handoff for Agent 2
 
-        **2. Robotics Designer Agent**
-        - Receives the task specification from Agent 1
-        - Connects to the Robotics MCP Server
-        - Searches component databases
-        - Designs a complete robotic cooking platform
-
-        The output of Agent 1 flows directly into Agent 2 -- this is
-        the A2A pattern in action.
+        **2. Robotics Design Agent**
+        - Receives the handoff from Agent 1
+        - Uses the Robotics MCP Server
+        - Designs a cooking robot for the selected meal
         """
     )
 
     st.divider()
-    st.header("Example Dishes to Try")
+    st.header("Meal Constraints")
+    budget = st.slider("Budget (£)", min_value=5, max_value=30, value=12)
+    servings = st.selectbox("Number of people", [1, 2, 3, 4], index=1)
+    vegetarian = st.checkbox("Vegetarian meal")
+    high_protein = st.checkbox("High-protein priority")
+
+    st.divider()
+    st.header("Quick Test Prompts")
     st.markdown(
         """
-        - Pasta Carbonara
-        - Cheese Souffle
-        - Sushi Rolls
-        - Pizza Margherita
-        - Beef Stir-Fry
-        - Chocolate Cake
-        - Fish and Chips
-        - Pad Thai
-        - French Omelette
-        - Artisan Bread
+        **Prompt 1**
+        - £12 budget
+        - 2 people
+        - High-protein
+
+        **Prompt 2**
+        - £20 budget
+        - 2 people
+        - Vegetarian
         """
     )
 
@@ -88,111 +83,110 @@ with st.sidebar:
 # Main content
 # ---------------------------------------------------------------------------
 
-st.title("Robotic Chef Platform")
+st.title("🤖 Smart Budget RobotChef")
 st.markdown("### Agent-to-Agent Multi-Agent System")
 st.markdown(
     """
-    Enter a dish name below and the system will:
-    1. **Analyse** the dish using the Food Analysis Agent (Recipe MCP Server)
-    2. **Design** a custom robotic platform using the Robotics Agent (Robotics MCP Server)
+    This system:
+    1. **Chooses a meal** using budget, servings, and nutrition needs
+    2. **Passes the selected meal** to a Robotics Design Agent
+    3. **Designs a cooking robot** matched to that meal
 
-    The Food Analysis Agent's output is automatically passed to the Robotics Agent
-    as a structured task specification -- demonstrating A2A communication.
+    This demonstrates a practical A2A workflow where Agent 1 makes the planning
+    decision and Agent 2 turns that decision into a robot design.
     """
 )
 
 # ---------------------------------------------------------------------------
-# Check for LLM service connectivity
+# LLM service check
 # ---------------------------------------------------------------------------
 
-llm_url = os.getenv("LLM_SERVICE_URL", "http://localhost:8000")
 llm_token = os.getenv("LLM_API_TOKEN", "")
 
 if not llm_token or llm_token == "your-token-here":
     st.warning(
         "**LLM API token not configured.** "
         "Please create a `.env` file in the session5 directory with:\n\n"
-        "```\nLLM_SERVICE_URL=http://localhost:8000\nLLM_API_TOKEN=your-token\n```\n\n"
-        "Or copy `.env.example` to `.env` and fill in your token."
+        "```\nLLM_SERVICE_URL=http://localhost:8000\nLLM_API_TOKEN=your-token\n```\n"
     )
 
 # ---------------------------------------------------------------------------
-# Input
+# Run button
 # ---------------------------------------------------------------------------
 
-col1, col2 = st.columns([3, 1])
-
-with col1:
-    dish_name = st.text_input(
-        "Dish name",
-        placeholder="e.g. pasta carbonara, sushi rolls, chocolate cake...",
-        label_visibility="collapsed",
-    )
-
-with col2:
-    run_button = st.button(
-        "Design Robot Chef",
-        type="primary",
-        use_container_width=True,
-    )
+run_button = st.button(
+    "Plan Meal + Design Robot",
+    type="primary",
+    use_container_width=True,
+)
 
 # ---------------------------------------------------------------------------
 # Pipeline execution
 # ---------------------------------------------------------------------------
 
-if run_button and dish_name:
-    # Container for status updates
+if run_button:
     status_container = st.status(
-        f"Designing a robot chef for: **{dish_name}**", expanded=True
+        "Running multi-agent pipeline...", expanded=True
     )
     status_lines = []
 
     def status_callback(msg: str):
-        """Callback to update the Streamlit status display."""
         status_lines.append(msg)
         with status_container:
             st.text(msg)
 
-    # Run the async pipeline
     try:
-        # Handle asyncio event loop for Streamlit compatibility
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             loop = None
 
         if loop and loop.is_running():
-            # If already in an async context (e.g. some Streamlit setups),
-            # create a new loop in a thread
             import concurrent.futures
 
             with concurrent.futures.ThreadPoolExecutor() as pool:
                 result = pool.submit(
                     asyncio.run,
-                    run_robotic_chef_pipeline(dish_name, status_callback),
+                    run_robotic_chef_pipeline(
+                        budget=budget,
+                        servings=servings,
+                        vegetarian=vegetarian,
+                        high_protein=high_protein,
+                        status_callback=status_callback,
+                    ),
                 ).result()
         else:
             result = asyncio.run(
-                run_robotic_chef_pipeline(dish_name, status_callback)
+                run_robotic_chef_pipeline(
+                    budget=budget,
+                    servings=servings,
+                    vegetarian=vegetarian,
+                    high_protein=high_protein,
+                    status_callback=status_callback,
+                )
             )
 
-        status_container.update(label="Pipeline complete!", state="complete", expanded=False)
+        status_container.update(
+            label="Pipeline complete!",
+            state="complete",
+            expanded=False,
+        )
 
-        # Display results
         st.divider()
 
-        # Agent 1 output
-        with st.expander("Agent 1: Food Analysis", expanded=False):
+        summary_col1, summary_col2, summary_col3, summary_col4 = st.columns(4)
+        summary_col1.metric("Budget", f"£{budget}")
+        summary_col2.metric("People", str(servings))
+        summary_col3.metric("Vegetarian", "Yes" if vegetarian else "No")
+        summary_col4.metric("High Protein", "Yes" if high_protein else "No")
+
+        with st.expander("Agent 1: Meal Planner", expanded=True):
             st.markdown(result["food_analysis"])
 
-        # Agent 2 output
-        with st.expander("Agent 2: Robot Design", expanded=True):
+        with st.expander("Agent 2: Robot Designer", expanded=True):
             st.markdown(result["robot_design"])
 
     except Exception as e:
         status_container.update(label="Pipeline failed", state="error")
         st.error(f"An error occurred: {e}")
         st.exception(e)
-
-elif run_button and not dish_name:
-    st.warning("Please enter a dish name to get started.")
